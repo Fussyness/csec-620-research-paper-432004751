@@ -764,7 +764,12 @@ from Autorun.K.
 representation GIST + $k$-NN classifies with, which may make the grouped split harsher
 for it than for the CNN. Exact duplicates are found with a model-independent pixel
 hash, and the byte histogram, which does not use GIST, also loses more than the CNN,
-but we did not repeat E2 with a model-independent near-duplicate measure.
+but we did not repeat E2 with a model-independent near-duplicate measure (for example,
+distances between downscaled thumbnails), so the size of the gap between GIST + $k$-NN
+and the CNN may partly reflect this choice. Likewise, our E1 runs recorded per-family
+recall but not per-family precision, so the like-for-like comparison of E1 and E2 on
+the 22 testable families uses accuracy and macro-recall; the corresponding macro-F1
+change was not computed.
 
 \textbf{Reproduction choices.} Several parameters of~\cite{nataraj2011images} are
 unstated, and our assumptions (Table~\ref{tab:assumptions}) may differ from the
