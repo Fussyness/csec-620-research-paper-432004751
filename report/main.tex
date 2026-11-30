@@ -40,8 +40,9 @@ is a static, execution-free approach whose reported accuracy on the Malimg bench
 has sat near 98--99\% since Nataraj et al.\ introduced it in 2011. We reproduce their
 GIST + $k$-NN classifier from scratch and test whether that accuracy survives three
 changes to the evaluation: a split that keeps duplicate and near-duplicate images on
-one side, a second dataset (Microsoft BIG~2015), and functionality-preserving byte
-appending. The reproduction succeeds:
+one side, a second dataset (Microsoft BIG~2015), and byte appending, which preserves
+the behaviour of real executables (Malimg ships only images, so this could not be
+verified for it). The reproduction succeeds:
 % DATA: E1 GIST+kNN accuracy 97.46 +- 0.04 %  (macro \EOneGistKnnAcc); [1] reports ~98%
 GIST + $k$-NN reaches 97.46 $\pm$ 0.04\% accuracy on Malimg against $\approx$98\% in the
 original, but its macro-F1 is only
@@ -50,8 +51,8 @@ original, but its macro-F1 is only
 a point of it. We find that 800 Malimg images (one family) are pixel-identical; under a
 duplicate-aware split, GIST + $k$-NN falls to
 % DATA: E2 GIST+kNN accuracy, testable families, 94.95 +- 0.05 %  (macro \ETwoGistKnnAcc)
-94.95 $\pm$ 0.05\% on the families that can still be tested, while a
-fine-tuned ResNet-50 holds
+94.95 $\pm$ 0.05\% on the families that can still be tested (97.14\% on the same
+families under a stratified split), while a fine-tuned ResNet-50 holds
 % DATA: E2 CNN accuracy, testable families, 99.03 +- 0.10 %  (macro \ETwoCnnAcc)
 99.03 $\pm$ 0.10\%. Appending zero bytes equal to 1\% of a file's size drops
 GIST + $k$-NN from
@@ -409,7 +410,9 @@ final layer is fine-tuned end to end. Byteplots are resized to $224 \times 224$ 
 antialiased bilinear interpolation, replicated to three channels and normalized with
 ImageNet statistics. We train for 5 epochs with AdamW (learning rate $10^{-4}$, weight
 decay $10^{-4}$, batch size 64), mixed precision and a class-weighted cross-entropy
-loss to counter family imbalance. We use no data augmentation, so that every model
+loss to counter family imbalance. The 5-epoch budget was fixed in advance rather than
+tuned, so the CNN results are, if anything, a lower bound on what the architecture can
+reach. We use no data augmentation, so that every model
 sees the same images; some published CNN results on Malimg use augmentation
 (Table~\ref{tab:published}).
 
@@ -592,12 +595,20 @@ effect of duplicates:
 %   F1 86.65 +- 0.12 (\ETwoGistKnnFone); CNN acc 99.03 +- 0.10 (\ETwoCnnAcc), F1 97.51
 %   +- 0.34 (\ETwoCnnFone); byte hist acc 95.67 +- 0.06 (\ETwoByteHistLrAcc), F1 95.67
 %   +- 0.17 (\ETwoByteHistLrFone).
-%   Drops vs E1 (acc / F1, points): GIST -2.51 / -6.91; CNN -0.26 / -0.64;
-%   byte hist -1.15 / -1.62.
-GIST + $k$-NN loses 2.51 points of accuracy (to 94.95 $\pm$ 0.05\%) and
-6.91 points of macro-F1 (to 86.65 $\pm$ 0.12\%), the byte histogram
-1.15 and 1.62 points, and the CNN only 0.26 and 0.64.
-Leakage therefore inflates the nearest-neighbour method far more than the CNN, which
+%   Like-for-like E1 on the same 22 testable families (accuracy and macro-recall
+%   recomputed from E1's per-family recall and family sizes; mean of 5 seeds):
+%   GIST acc 97.14, macro-recall 92.80 (E2: 94.95 / 87.57) -> drops 2.19 / 5.23;
+%   CNN 99.22 / 97.93 (E2: 99.03 / 97.49) -> 0.20 / 0.44;
+%   byte hist 96.42 / 96.84 (E2: 95.67 / 95.42) -> 0.75 / 1.42.
+%   (Macro-F1 needs per-family precision, which the E1 run files do not store.)
+To compare like with like, we rescore E1 on the same 22 testable families, using its
+per-family recall (macro-F1 would also need per-family precision, which our E1 runs did
+not record, so we compare accuracy and macro-recall). On those families GIST + $k$-NN
+loses 2.19 points of accuracy (97.14\% to 94.95\%) and 5.23 points of macro-recall
+(92.80\% to 87.57\%), the byte histogram 0.75 and 1.42 points, and the CNN only 0.20
+and 0.44. McNemar tests confirm that all pairwise differences under the grouped split
+are significant in every seed ($p \le 0.027$; GIST + $k$-NN versus the CNN
+$p \le 10^{-62}$). Leakage therefore inflates the nearest-neighbour method far more than the CNN, which
 fits how each works: $k$-NN succeeds whenever a near copy of the test image is in the
 training set, whereas the CNN learns features that transfer to unseen variants.
 
@@ -630,7 +641,8 @@ conclusion does not depend on the exact threshold.
 On BIG~2015 the ranking from Malimg holds, but every model loses ground: the CNN
 reaches 94.04 $\pm$ 0.21\% accuracy (93.77 $\pm$ 0.46\% macro-F1), GIST + $k$-NN
 90.43 $\pm$ 0.19\% (88.02 $\pm$ 0.20\%), and the byte histogram 87.06 $\pm$ 0.21\%
-(84.92 $\pm$ 0.28\%).
+(84.92 $\pm$ 0.28\%); every pairwise difference is significant in every seed (McNemar,
+$p \le 0.0012$).
 % DATA: CNN - GIST accuracy gap: E1 1.83 points; E2 testable 4.08; E3 3.61.
 %   Byte hist vs GIST accuracy: E2 testable 95.67 vs 94.95 (hist ahead); E3 87.06 vs
 %   90.43 (hist 3.37 points behind).
@@ -666,15 +678,21 @@ different splits, while our capped subset is more balanced and our split is grou
 \label{tab:robust}
 \resizebox{\columnwidth}{!}{\inputgen{table_robustness.tex}}
 \end{table}
-Figure~\ref{fig:budget} and Table~\ref{tab:robust} answer RQ4. GIST + $k$-NN is
-remarkably fragile to the cheapest possible attack.
+\begin{table}[t]
+\centering
+\caption{Evasion rate (\%) by append budget: of the test samples classified correctly before the attack, the share misclassified after it (testable families, mean over seeds).}
+\label{tab:evasion}
+\resizebox{\columnwidth}{!}{\inputgen{table_evasion.tex}}
+\end{table}
+Figure~\ref{fig:budget} and Tables~\ref{tab:robust} and~\ref{tab:evasion} answer RQ4.
+GIST + $k$-NN is remarkably fragile to the cheapest possible attack.
 % DATA: E4, GIST + kNN, accuracy at budgets 0 / 1 / 2 / 5 / 10 %:
 %   zero:         94.95 / 73.79 / 52.35 / 58.55 / 21.23   (evasion 0 / 23.3 / 46.9 / 40.3 / 78.7 %; AUC 51.3)
 %   random:       94.95 / 94.45 / 91.04 / 86.93 / 72.68   (evasion at 10 %: 24.3 %; AUC 85.3)
 %   other family: 94.95 / 92.19 / 86.70 / 82.11 / 69.16   (evasion at 10 %: 28.1 %; AUC 81.4)
 Appending zeros worth 1\% of the file lowers its accuracy from 94.95\% to
-73.79\% and at 10\% to 21.23\% (robustness AUC 51.3), with
-78.7\% of previously correct samples evaded. Random and other-family bytes
+73.79\%, evading 23.3\% of previously correct samples; at 10\% accuracy falls to 21.23\%
+and 78.7\% are evaded (robustness AUC 51.3). Random and other-family bytes
 are much weaker (AUC 85.3 and 81.4). A plausible explanation is that
 a block of zeros adds a large uniform region, which changes the low-frequency
 content that GIST summarizes far more than noise does. The zero-attack curve is not
@@ -693,6 +711,8 @@ the same effect at 10\%, the drop seems to come from the change in image geometr
 rather than from the appended content. White-box FGSM is only slightly stronger than
 the black-box attacks (AUC 90.2 versus 91.2--92.4), which is
 consistent with its single small step (A22); an iterative attack would be stronger.
+FGSM needs gradients, so GIST + $k$-NN and the byte histogram are not attacked with it;
+the empty cells in Table~\ref{tab:robust} do not indicate robustness.
 % DATA: E4, byte hist + LR: zero 95.67 / 95.00 / 93.45 / 84.59 / 65.05 (AUC 83.1);
 %   random ... / 80.83 at 10 % (AUC 89.0); other family ... / 81.38 (AUC 88.8).
 The byte histogram falls between the two (AUC 83.1 for zeros, 89.0
@@ -734,7 +754,17 @@ how little effort that takes.
 cannot confirm that the mirror we used is identical to the authors' data; its image
 count already differs (9,339 versus 9,458). For BIG~2015, storage limits, not a
 methodological choice, forced us to use a 2,041-sample subset rather than the full
-10,868-sample training set; our BIG~2015 results are therefore indicative only.
+10,868-sample training set; our BIG~2015 results are therefore indicative only. We also
+cannot check whether Yuner.A's 800 identical images are present in the original
+release or arise from the mirror; Gibert et al.~\cite{gibert2019cnn}, working from a
+different copy, likewise found Yuner.A byteplots indistinguishable from one another and
+from Autorun.K.
+
+\textbf{Duplicate grouping.} Near duplicates are defined by GIST distance, the same
+representation GIST + $k$-NN classifies with, which may make the grouped split harsher
+for it than for the CNN. Exact duplicates are found with a model-independent pixel
+hash, and the byte histogram, which does not use GIST, also loses more than the CNN,
+but we did not repeat E2 with a model-independent near-duplicate measure.
 
 \textbf{Reproduction choices.} Several parameters of~\cite{nataraj2011images} are
 unstated, and our assumptions (Table~\ref{tab:assumptions}) may differ from the
@@ -751,7 +781,9 @@ step chosen on a pilot model that shares the evaluation dataset; it is a lower b
 on what a white-box attacker can do, as iterative gradient attacks have reached about
 60--69\% evasion with budgets of 1--4\%~\cite{kolosnjaji2018adversarial,zhan2023amgmal}.
 Conversely, appended bytes are also the easiest perturbation for a defender to strip
-before classification~\cite{demetrio2021exemples}.
+before classification~\cite{demetrio2021exemples}. We could not test such a defence:
+Malimg has no binaries, and BIG~2015's dumps lack the PE headers needed to locate
+where appended data begins.
 
 \textbf{Temporal and family coverage.} Neither dataset has timestamps, so we cannot
 test the temporal bias that TESSERACT~\cite{pendlebury2019tesseract} identifies, and
@@ -765,14 +797,17 @@ one-command check re-merges committed per-seed results instead of recomputing th
 \section{Conclusion and Future Work}
 We reproduced the GIST + $k$-NN malware-image classifier of Nataraj et al.\ to within
 about half a point of its reported accuracy (RQ1), but found that the benchmark it
-introduced overstates what the method can do. Duplicate-aware splitting removes
-6.9 points of macro-F1 from GIST + $k$-NN on the families that can be tested,
-against 0.6 for a fine-tuned ResNet-50 (RQ2); the ranking holds on BIG~2015,
-where all models lose accuracy (RQ3); and a 1\% append of zero bytes evades about a
-quarter of GIST + $k$-NN's correct predictions (RQ4). Future work should test stronger,
-iterative and mask-guided attacks~\cite{zhan2023amgmal,tariq2026framework}, include
-binaries so that functionality can be verified, and evaluate on time-stamped datasets
-with temporal splits~\cite{pendlebury2019tesseract}.
+introduced overstates what the method can do. Compared on the same 22 testable
+families, duplicate-aware splitting removes 5.2 points of macro-recall from GIST +
+$k$-NN, against 0.4 for a fine-tuned ResNet-50 (RQ2); the ranking holds on BIG~2015,
+where all models lose accuracy (RQ3); and appending zero bytes worth 1\% of a file
+evades 23\% of GIST + $k$-NN's correct predictions, rising to 79\% at 10\% (RQ4).
+Because Malimg provides images rather than executables, these perturbations could
+not be checked for preserved behaviour. Future work should test stronger, iterative
+and mask-guided attacks~\cite{zhan2023amgmal,tariq2026framework}, include binaries so
+that functionality can be verified and appended-byte stripping can be evaluated as a
+defence, repeat the grouped split with a model-independent near-duplicate measure,
+and evaluate on time-stamped datasets with temporal splits~\cite{pendlebury2019tesseract}.
 
 \bibliographystyle{IEEEtran}
 \bibliography{refs}

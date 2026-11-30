@@ -88,6 +88,28 @@ def robustness(e4: dict) -> str:
     for m, per in e4["models"].items():
         cells = [pm(per[a]["robustness_auc"], digits=1) if a in per else "--" for a in attacks]
         lines.append(f"{MODEL_NAMES.get(m, esc(m))} & " + " & ".join(cells) + r" \\")
+    lines.append(r"\bottomrule")
+    if "fgsm" in attacks:
+        lines.append(f"\\multicolumn{{{1 + len(attacks)}}}{{l}}{{\\footnotesize -- = not attacked: "
+                     r"FGSM needs gradients, so it is applied to the CNN only.} \\")
+    lines.append(r"\end{tabular}")
+    return "\n".join(lines)
+
+
+def evasion(e4: dict) -> str:
+    """Evasion rate (%) per attack and budget: of the test samples a model classified
+    correctly before the attack, the share it misclassifies after it."""
+    budgets = [b for b in e4["budgets"] if b > 0]
+    idx = [e4["budgets"].index(b) for b in budgets]
+    lines = [r"\begin{tabular}{ll" + "r" * len(budgets) + "}", r"\toprule",
+             "Model & Attack & " + " & ".join(f"{100 * b:g}\\%" for b in budgets) + r" \\",
+             r"\midrule"]
+    for m, per in e4["models"].items():
+        for a in ATTACK_NAMES:
+            if a in per:
+                ev = per[a]["evasion_rate"]
+                lines.append(f"{MODEL_NAMES.get(m, esc(m))} & {ATTACK_NAMES[a]} & "
+                             + " & ".join(f"{100 * ev[i]['mean']:.1f}" for i in idx) + r" \\")
     lines += [r"\bottomrule", r"\end{tabular}"]
     return "\n".join(lines)
 
@@ -144,6 +166,7 @@ def main(results: str, report: str = "report"):
             files["table_per_family.tex"] = per_family(exps, model)
     if "e4" in exps:
         files["table_robustness.tex"] = robustness(exps["e4"])
+        files["table_evasion.tex"] = evasion(exps["e4"])
     dedup = os.path.join(results, "dedup_threshold", "summary.json")
     if os.path.exists(dedup):
         with open(dedup, encoding="utf-8") as f:
